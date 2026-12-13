@@ -204,9 +204,9 @@ function addGorillaDigits(parent,material,thumbSide){
   finger.rotation.x=-.08;
   sphere(parent,material,[x,-.02,-.275],[.025,.027,.035],14);
  }
- const thumbBase=sphere(parent,material,[thumbSide*.105,-.005,-.07],[.045,.035,.085],16);
+ const thumbBase=sphere(parent,material,[thumbSide*.105,-.005,-.09],[.045,.035,.10],16);
  thumbBase.rotation.y=thumbSide*.48;
- const thumbTip=sphere(parent,material,[thumbSide*.16,-.02,-.14],[.033,.03,.045],14);
+ const thumbTip=sphere(parent,material,[thumbSide*.17,-.02,-.20],[.033,.03,.05],14);
  thumbTip.rotation.y=thumbSide*.35;
 }
 function placeBone(mesh,a,b){
@@ -242,8 +242,8 @@ const camPos=new THREE.Vector3(),camQuat=new THREE.Quaternion();
 const shoulderOffset=[new THREE.Vector3(-.34,-.44,.02),new THREE.Vector3(.34,-.44,.02)];
 const elbowOffset=[new THREE.Vector3(-.13,-.05,.11),new THREE.Vector3(.13,-.05,.11)];
 const controllerTipOffsets=[
- [new THREE.Vector3(-.045,-.025,-.25),new THREE.Vector3(.045,-.025,-.25),new THREE.Vector3(.15,-.025,-.13)],
- [new THREE.Vector3(-.045,-.025,-.25),new THREE.Vector3(.045,-.025,-.25),new THREE.Vector3(-.15,-.025,-.13)]
+ [new THREE.Vector3(-.045,-.025,-.25),new THREE.Vector3(.045,-.025,-.25),new THREE.Vector3(.15,-.025,-.23)],
+ [new THREE.Vector3(-.045,-.025,-.25),new THREE.Vector3(.045,-.025,-.25),new THREE.Vector3(-.15,-.025,-.23)]
 ];
 let verticalSpeed=0;
 
@@ -413,10 +413,10 @@ function runSimulatedAvatarChecks(){
  const fingerOffsets=[
   new THREE.Vector3(-.045,-.025,-.25),
   new THREE.Vector3(.045,-.025,-.25),
-  new THREE.Vector3(.15,-.025,-.13)
+  new THREE.Vector3(.15,-.025,-.23)
  ];
  const tipHeights=fingerOffsets.map(v=>+(wrist.clone().add(v.applyQuaternion(down)).y).toFixed(3));
- const fingersTouch=tipHeights.some(y=>y<=.075);
+ const fingersTouch=tipHeights.every(y=>y<=.075);
  const shoulderY=1.62-.44,wristY=.12;
  const armReach=Math.abs(shoulderY-wristY);
  const armReachPass=armReach<1.45;
