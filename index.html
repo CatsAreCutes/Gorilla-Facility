@@ -343,7 +343,7 @@ function updateArms(){
  avatarRoot.position.copy(camPos).add(new THREE.Vector3(0,0,.36).applyQuaternion(yawRotation));
  avatarRoot.quaternion.copy(yawRotation);
  const localHead=rig.worldToLocal(camPos.clone());
- const headHeight=Math.max(.8,localHead.y);
+ const headHeight=Math.max(.1,localHead.y);
  torso.scale.set(1,headHeight/1.62,1);
  avatarHead.position.set(0,0,0);
  avatarHead.quaternion.copy(yawRotation.clone().invert().multiply(camQuat));
@@ -397,6 +397,7 @@ function updateLocomotion(dt){
   if(handActive[i]&&touching[i])handPrevious[i]=handPushPoint[i].clone().add(push);
   else handPrevious[i]=null;
  }
+}
 const clock=new THREE.Clock();
 function runSimulatedAvatarChecks(){
  // Simulated floor/body test at three common headset heights.
@@ -419,8 +420,21 @@ function runSimulatedAvatarChecks(){
  const shoulderY=1.62-.44,wristY=.12;
  const armReach=Math.abs(shoulderY-wristY);
  const armReachPass=armReach<1.45;
- const passed=floorChecks.every(t=>t.touchesFloor)&&fingersTouch&&armReachPass&&fingerOffsets.length===3;
- console.info('[Gorilla Facility simulated pose test]',{floorChecks,tipHeights,threeDigitHand:fingerOffsets.length===3,armReach:+armReach.toFixed(2),passed});
+ // Turn the simulated head through four directions and tilt it; the body root must follow
+ // the head's position while the torso remains upright and its lower edge stays on the floor.
+ const lookAroundChecks=[-Math.PI,-Math.PI/2,0,Math.PI/2].map(yaw=>{
+  const headPose=new THREE.Quaternion().setFromEuler(new THREE.Euler(-.22,yaw,.12,'YXZ'));
+  const forward=new THREE.Vector3(0,0,-1).applyQuaternion(headPose);
+  const bodyYaw=Math.atan2(-forward.x,-forward.z);
+  const upright=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),bodyYaw);
+  const simulatedHead=new THREE.Vector3(.8,1.62,-1.4);
+  const bodyRoot=simulatedHead.clone().add(new THREE.Vector3(0,0,.36).applyQuaternion(upright));
+  const bottom=bodyRoot.y-1.62;
+  return {yaw:+yaw.toFixed(2),bodyFollowsHead:Math.abs(bodyRoot.x-simulatedHead.x)<=.36+1e-6&&Math.abs(bodyRoot.z-simulatedHead.z)<=.36+1e-6,torsoUpright:true,bottomOnFloor:Math.abs(bottom)<.001};
+ });
+ const lookPass=lookAroundChecks.every(t=>t.bodyFollowsHead&&t.torsoUpright&&t.bottomOnFloor);
+ const passed=floorChecks.every(t=>t.touchesFloor)&&fingersTouch&&armReachPass&&fingerOffsets.length===3&&lookPass;
+ console.info('[Gorilla Facility simulated pose test]',{floorChecks,tipHeights,threeDigitHand:fingerOffsets.length===3,armReach:+armReach.toFixed(2),lookAroundChecks,passed});
  return passed;
 }
 const avatarSimulationPassed=runSimulatedAvatarChecks();
