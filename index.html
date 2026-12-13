@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>THE GORILLA FACILITY</title>
+<style>
+:root{color-scheme:dark;font-family:Arial,sans-serif}*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#101514;color:#f2f5ef}
+#hud{position:fixed;left:14px;top:14px;z-index:5;max-width:290px;padding:14px 16px;background:#111b19e8;border:1px solid #50645b;border-radius:12px}
+#hud h1{font-size:17px;letter-spacing:2px;margin:0 0 7px}#hud p{font-size:12px;line-height:1.4;color:#c7d2ca;margin:0}
+#wardrobe{position:fixed;right:14px;top:14px;z-index:5;width:190px;padding:13px;background:#111b19e8;border:1px solid #50645b;border-radius:12px}
+#wardrobe h2{font-size:14px;margin:0 0 10px;letter-spacing:1px}button{width:100%;padding:10px;margin:4px 0;border:1px solid #6d8979;border-radius:8px;background:#263b32;color:white;font-weight:bold}button:active{background:#476c58}#status{font-size:11px;color:#c7d2ca;margin-top:8px;line-height:1.4}
+#start{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:6;padding:12px 18px;width:auto;background:#365a46}
+@media(max-width:600px){#hud{max-width:200px}#wardrobe{top:auto;bottom:75px;width:155px}#hud h1{font-size:14px}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="hud"><h1>THE GORILLA FACILITY</h1><p>SHIFT 1 — STAFF DRESSING ROOM<br>Move your hands to push against surfaces. Find your reflection.</p></div>
+<div id="wardrobe"><h2>STAFF LOCKER</h2>
+<button id="coat">Doctor coat: ON</button>
+<button id="mask">Medical mask: ON</button>
+<button id="strap">Head strap: ON</button>
+<div id="status">Outfit equipped. Look into the mirror.</div></div>
+<button id="start">ENTER VR</button>
+<script type="module">
+import * as THREE from 'three';
+import {VRButton} from 'three/addons/webxr/VRButton.js';
+import {Reflector} from 'three/addons/objects/Reflector.js';
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x18211e);
+scene.fog=new THREE.Fog(0x18211e,9,24);
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.05,60);
+camera.position.set(0,1.62,3.2);
+const rig=new THREE.Group();scene.add(rig);rig.add(camera);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.xr.enabled=true;
+renderer.xr.setReferenceSpaceType('local-floor');
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xc9e5d5,0x29312d,2));
+const key=new THREE.DirectionalLight(0xfff1d5,2.2);key.position.set(3,7,4);key.castShadow=true;scene.add(key);
+const fill=new THREE.PointLight(0x75a98b,1.1,10);fill.position.set(-3,2,-2);scene.add(fill);
+
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(18,18),new THREE.MeshStandardMaterial({color:0x39433e,roughness:.9}));
+floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+function wall(w,h,x,y,z,color=0x303b35){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,.18),new THREE.MeshStandardMaterial({color,roughness:.9}));m.position.set(x,y,z);m.receiveShadow=true;scene.add(m);return m}
+wall(12,4,0,2,-4.2);wall(12,4,0,2,4.2);wall(.18,4,-6,2,0);wall(.18,4,6,2,0);
+for(let i=0;i<4;i++){const lamp=new THREE.Mesh(new THREE.BoxGeometry(1.5,.06,.22),new THREE.MeshBasicMaterial({color:0xc5e8d1}));lamp.position.set(-3+i*2,3.85,-1.2);scene.add(lamp)}
+
+const gorilla=new THREE.Group();rig.add(gorilla);
+const fur=new THREE.MeshStandardMaterial({color:0x343b39,roughness:1});
+const face=new THREE.MeshStandardMaterial({color:0x29201e,roughness:.85});
+const skin=new THREE.MeshStandardMaterial({color:0x55403b,roughness:.9});
+function ellipsoid(parent,mat,pos,scale){const m=new THREE.Mesh(new THREE.SphereGeometry(1,24,18),mat);m.position.set(...pos);m.scale.set(...scale);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
+ellipsoid(gorilla,fur,[0,.94,0],[.34,.48,.25]);
+const head=new THREE.Group();head.position.set(0,1.48,-.015);gorilla.add(head);
+ellipsoid(head,fur,[0,0,0],[.29,.3,.27]);
+ellipsoid(head,face,[0,-.105,-.22],[.205,.13,.09]);
+ellipsoid(head,skin,[0,-.035,-.245],[.12,.07,.045]);
+for(const x of [-.105,.105]){ellipsoid(head,face,[x,.045,-.238],[.035,.027,.018]);ellipsoid(head,new THREE.MeshStandardMaterial({color:0xd6c6a0}),[x,.05,-.253],[.012,.012,.008])}
+function limb(parent,a,b,r,mat){const d=new THREE.Vector3(...b).sub(new THREE.Vector3(...a));const m=new THREE.Mesh(new THREE.CylinderGeometry(r*.8,r,d.length(),12),mat);m.position.copy(new THREE.Vector3(...a).add(new THREE.Vector3(...b)).multiplyScalar(.5));m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());m.castShadow=true;parent.add(m);return m}
+for(const s of [-1,1]){limb(gorilla,[s*.25,1.18,0],[s*.56,.65,-.02],.13,fur);limb(gorilla,[s*.56,.65,-.02],[s*.72,.28,-.12],.12,fur);ellipsoid(gorilla,face,[s*.72,.25,-.13],[.14,.1,.13]);limb(gorilla,[s*.16,.65,0],[s*.19,.22,.02],.14,fur);ellipsoid(gorilla,face,[s*.19,.13,-.01],[.15,.1,.18])}
+
+// Doctor coat: a simple wearable white coat shell and lapels.
+const coatGroup=new THREE.Group();gorilla.add(coatGroup);
+const coatMat=new THREE.MeshStandardMaterial({color:0xe8ece6,roughness:.8});
+const coatBody=new THREE.Mesh(new THREE.BoxGeometry(.57,.58,.32),coatMat);coatBody.position.set(0,.96,-.015);coatBody.castShadow=true;coatGroup.add(coatBody);
+for(const s of [-1,1]){const lapel=new THREE.Mesh(new THREE.BoxGeometry(.13,.35,.035),new THREE.MeshStandardMaterial({color:0xffffff}));lapel.position.set(s*.105,1.08,-.19);lapel.rotation.z=s*.13;coatGroup.add(lapel)}
+const maskGroup=new THREE.Group();head.add(maskGroup);
+const maskMesh=new THREE.Mesh(new THREE.BoxGeometry(.31,.13,.08),new THREE.MeshStandardMaterial({color:0x9dbeb0,roughness:.8}));maskMesh.position.set(0,-.12,-.275);maskGroup.add(maskMesh);
+for(const s of [-1,1]){const strap=limb(maskGroup,[s*.15,-.1,-.26],[s*.25,-.03,-.05],.012,new THREE.MeshStandardMaterial({color:0xc6d4ca}));}
+const strapGroup=new THREE.Group();head.add(strapGroup);
+const band=new THREE.Mesh(new THREE.TorusGeometry(.245,.035,10,32,Math.PI),new THREE.MeshStandardMaterial({color:0x596d63}));band.rotation.z=Math.PI;band.position.y=.1;strapGroup.add(band);
+const buckle=ellipsoid(strapGroup,new THREE.MeshStandardMaterial({color:0xb8c7be}),[0,.28,-.02],[.08,.035,.035]);
+document.querySelector('#coat').onclick=()=>{coatGroup.visible=!coatGroup.visible;document.querySelector('#coat').textContent='Doctor coat: '+(coatGroup.visible?'ON':'OFF')};
+document.querySelector('#mask').onclick=()=>{maskGroup.visible=!maskGroup.visible;document.querySelector('#mask').textContent='Medical mask: '+(maskGroup.visible?'ON':'OFF')};
+document.querySelector('#strap').onclick=()=>{strapGroup.visible=!strapGroup.visible;document.querySelector('#strap').textContent='Head strap: '+(strapGroup.visible?'ON':'OFF')};
+
+// Real-time reflective mirror, facing into the room.
+const mirror=new Reflector(new THREE.PlaneGeometry(2.1,2.8),{clipBias:.003,textureWidth:1024,textureHeight:1024,color:0x9aa69f});
+mirror.position.set(0,1.65,-4.04);scene.add(mirror);
+const frameMat=new THREE.MeshStandardMaterial({color:0x64766b,metalness:.55,roughness:.4});
+for(const x of [-1.12,1.12]){const f=new THREE.Mesh(new THREE.BoxGeometry(.09,2.95,.12),frameMat);f.position.set(x,1.65,-3.98);scene.add(f)}
+for(const y of [.17,3.13]){const f=new THREE.Mesh(new THREE.BoxGeometry(2.32,.09,.12),frameMat);f.position.set(0,y,-3.98);scene.add(f)}
+const sign=new THREE.Mesh(new THREE.BoxGeometry(1.5,.28,.08),new THREE.MeshStandardMaterial({color:0x263b31}));sign.position.set(0,3.48,-4);scene.add(sign);
+
+// A locker and a small staff counter give the room scale.
+const lockerMat=new THREE.MeshStandardMaterial({color:0x52635a,metalness:.35,roughness:.7});
+for(let i=0;i<3;i++){const l=new THREE.Mesh(new THREE.BoxGeometry(.72,2.1,.55),lockerMat);l.position.set(-4.65,1.05,-2.7+i*.75);scene.add(l);const h=new THREE.Mesh(new THREE.BoxGeometry(.035,.16,.04),frameMat);h.position.set(-4.3,1.05,-2.7+i*.75);scene.add(h)}
+const desk=new THREE.Mesh(new THREE.BoxGeometry(2,.12,.8),lockerMat);desk.position.set(3,.95,-2.4);scene.add(desk);
+const deskLeg=new THREE.Mesh(new THREE.BoxGeometry(1.8,.9,.65),new THREE.MeshStandardMaterial({color:0x29342e}));deskLeg.position.set(3,.48,-2.4);scene.add(deskLeg);
+
+// VR hands/controllers. Select/grip movement is handled as arm-push locomotion.
+const controllers=[];
+for(let i=0;i<2;i++){
+ const c=renderer.xr.getController(i);rig.add(c);
+ const hand=ellipsoid(c,new THREE.MeshStandardMaterial({color:0x424b47}),[0,0,0],[.09,.07,.12]);hand.castShadow=true;
+ c.userData.hand=hand;c.userData.last=null;c.userData.grabbing=false;
+ c.addEventListener('selectstart',()=>{c.userData.grabbing=true;c.userData.last=null});
+ c.addEventListener('selectend',()=>{c.userData.grabbing=false;c.userData.last=null});
+ controllers.push(c);
+}
+const clock=new THREE.Clock();
+function animate(){
+ const session=renderer.xr.getSession();
+ if(session){
+  const sources=session.inputSources;
+  for(let i=0;i<Math.min(sources.length,2);i++){
+   const src=sources[i],c=controllers[i];if(!c)continue;
+   const gp=src.gamepad;
+   const pressed=!!(gp&&gp.buttons&&(gp.buttons[1]?.pressed||gp.buttons[0]?.pressed));
+   if(pressed&&!c.userData.grabbing){c.userData.grabbing=true;c.userData.last=null}
+   if(!pressed&&c.userData.grabbing&&!src.hand){c.userData.grabbing=false;c.userData.last=null}
+  }
+  for(const c of controllers){
+   if(c.userData.grabbing){
+    const p=new THREE.Vector3();c.getWorldPosition(p);
+    if(c.userData.last){const delta=p.clone().sub(c.userData.last);if(delta.length()<.22)rig.position.sub(delta)}
+    c.userData.last=p;
+   }else c.userData.last=null;
+  }
+ }
+ renderer.render(scene,camera);
+}
+renderer.setAnimationLoop(animate);
+document.querySelector('#start').replaceWith(VRButton.createButton(renderer,{optionalFeatures:['local-floor','hand-tracking','dom-overlay'],domOverlay:{root:document.body}}));
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body></html>
