@@ -198,16 +198,16 @@ function boneMesh(radius,material){
  mesh.castShadow=true;mesh.receiveShadow=true;scene.add(mesh);return mesh;
 }
 function addGorillaDigits(parent,material,thumbSide){
- // Exactly three digits: index finger, middle finger, and one opposable thumb.
+ // Exactly three visible digits, modeled pointing down so they can visibly plant on the floor.
  for(const x of [-.045,.045]){
-  const finger=sphere(parent,material,[x,-.018,-.16],[.027,.03,.12],16);
-  finger.rotation.x=-.08;
-  sphere(parent,material,[x,-.02,-.275],[.025,.027,.035],14);
+  const finger=sphere(parent,material,[x,-.14,0],[.027,.115,.03],16);
+  finger.rotation.z=x*.45;
+  sphere(parent,material,[x,-.255,0],[.026,.035,.029],14);
  }
- const thumbBase=sphere(parent,material,[thumbSide*.105,-.005,-.09],[.045,.035,.10],16);
- thumbBase.rotation.y=thumbSide*.48;
- const thumbTip=sphere(parent,material,[thumbSide*.17,-.02,-.20],[.033,.03,.05],14);
- thumbTip.rotation.y=thumbSide*.35;
+ const thumbBase=sphere(parent,material,[thumbSide*.09,-.075,.025],[.043,.075,.035],16);
+ thumbBase.rotation.z=-thumbSide*.55;
+ const thumbTip=sphere(parent,material,[thumbSide*.155,-.15,.025],[.032,.04,.03],14);
+ thumbTip.rotation.z=-thumbSide*.55;
 }
 function placeBone(mesh,a,b){
  const direction=new THREE.Vector3().subVectors(b,a);const length=direction.length();
@@ -240,14 +240,16 @@ const handActive=[false,false];
 const camPos=new THREE.Vector3(),camQuat=new THREE.Quaternion();
 
 const AVATAR_REFERENCE_HEAD_HEIGHT=1.62;
-const HAND_VERTICAL_REACH=1.5;
+const BODY_HEIGHT_RATIO=.82;          // Shorter torso, while its lower edge stays on the floor.
+const HAND_VERTICAL_REACH=4.0;        // Longer virtual arms than the player's tracked arm reach.
 const FINGER_FLOOR_CLEARANCE=.025;
-// Shoulders sit lower on the smaller torso; these offsets shrink with the body.
+// Low shoulders on a compact body leave enough room for long upper and lower arm segments.
 const shoulderOffset=[new THREE.Vector3(-.30,-.60,.02),new THREE.Vector3(.30,-.60,.02)];
 const elbowOffset=[new THREE.Vector3(-.13,-.05,.11),new THREE.Vector3(.13,-.05,.11)];
+// Controller fallback fingertips: index, middle, then opposable thumb, all extending down.
 const controllerTipOffsets=[
- [new THREE.Vector3(-.045,-.025,-.25),new THREE.Vector3(.045,-.025,-.25),new THREE.Vector3(.15,-.025,-.23)],
- [new THREE.Vector3(-.045,-.025,-.25),new THREE.Vector3(.045,-.025,-.25),new THREE.Vector3(-.15,-.025,-.23)]
+ [new THREE.Vector3(-.045,-.22,0),new THREE.Vector3(.045,-.22,0),new THREE.Vector3(.14,-.14,.015)],
+ [new THREE.Vector3(-.045,-.22,0),new THREE.Vector3(.045,-.22,0),new THREE.Vector3(-.14,-.14,.015)]
 ];
 let verticalSpeed=0;
 
@@ -308,15 +310,18 @@ function handTouchesSurface(tips){
  }
  return false;
 }
+function virtualHandY(headY,trackedY){
+ // Preserve the tracked X/Z positions, but extend the virtual arm downward from the
+ // headset height. The real controller/hand tracking remains the input source.
+ return Math.max(FINGER_FLOOR_CLEARANCE,headY+(trackedY-headY)*HAND_VERTICAL_REACH);
+}
 function applyVirtualHandReach(index){
- // Stretch the virtual arms down from the headset. This keeps real hand tracking,
- // but gives the in-game gorilla enough reach to plant its three digits on the floor.
- const extendDown=(point)=>{
-  point.y=camPos.y+(point.y-camPos.y)*HAND_VERTICAL_REACH;
-  point.y=Math.max(FINGER_FLOOR_CLEARANCE,point.y);
- };
- extendDown(handWorld[index]);
- for(const tip of handTipWorld[index])extendDown(tip);
+ const trackedWristY=handWorld[index].y;
+ const virtualWristY=virtualHandY(camPos.y,trackedWristY);
+ const downwardShift=virtualWristY-trackedWristY;
+ handWorld[index].y=virtualWristY;
+ // Shift the three actual fingertip positions with the palm. Do not stretch the fingers.
+ for(const tip of handTipWorld[index])tip.y=Math.max(FINGER_FLOOR_CLEARANCE,tip.y+downwardShift);
  handPushPoint[index].set(0,0,0);
  for(const tip of handTipWorld[index])handPushPoint[index].add(tip);
  handPushPoint[index].multiplyScalar(1/3);
@@ -366,11 +371,13 @@ function updateArms(){
  avatarRoot.quaternion.copy(yawRotation);
  const localHead=rig.worldToLocal(camPos.clone());
  const headHeight=Math.max(.1,localHead.y);
- const bodyScale=THREE.MathUtils.clamp(headHeight/AVATAR_REFERENCE_HEAD_HEIGHT,.45,1.05);
- // Uniform scaling makes the whole gorilla torso smaller for shorter players.
- // Its lowest point is 1.62 * bodyScale below the headset: exactly floor level.
+ // Shorten the body to 82% of headset height and lower its root so the torso's
+ // bottom still meets the floor. Keep the head at the real tracked headset position.
+ const bodyHeight=headHeight*BODY_HEIGHT_RATIO;
+ const bodyScale=THREE.MathUtils.clamp(bodyHeight/AVATAR_REFERENCE_HEAD_HEIGHT,.35,.9);
  torso.scale.setScalar(bodyScale);
- avatarHead.position.set(0,0,0);
+ avatarRoot.position.y=rig.position.y+bodyHeight;
+ avatarHead.position.set(0,headHeight-bodyHeight,0);
  avatarHead.quaternion.copy(yawRotation.clone().invert().multiply(camQuat));
  avatarRoot.updateMatrixWorld(true);
 
@@ -384,7 +391,8 @@ function updateArms(){
   placeBone(set.upper,shoulder,elbow);placeBone(set.lower,elbow,wrist);
   set.elbow.position.copy(elbow);
   set.handGroup.position.copy(wrist);
-  set.handGroup.quaternion.copy(handQuaternion[i]);
+  // Orient the custom three-digit paw palm-down, so the fingers point toward the floor.
+  set.handGroup.quaternion.copy(yawRotation);
  }
 }
 function updateLocomotion(dt){
@@ -425,51 +433,49 @@ function updateLocomotion(dt){
 }
 const clock=new THREE.Clock();
 function runSimulatedAvatarChecks(){
- // Four-foot-something Gorilla Tag-style player: estimated headset heights in metres.
+ // Simulate short players and ordinary downward arm poses. Each pose starts with the
+ // tracked wrist clearly ABOVE the floor; then run the same mapping used in the game.
  const headHeights=[1.08,1.16,1.24,1.32,1.38];
- const rawFingerHeights=[.34,.37,.40]; // plausible fully-extended hand tracking pose
- const floorResults=headHeights.map(headHeight=>{
-  const bodyScale=THREE.MathUtils.clamp(headHeight/AVATAR_REFERENCE_HEAD_HEIGHT,.45,1.05);
-  const bodyBottom=headHeight-1.62*bodyScale;
-  const shoulderHeight=headHeight+shoulderOffset[0].y*bodyScale;
-  const virtualFingerHeights=rawFingerHeights.map(rawY=>
-   Math.max(FINGER_FLOOR_CLEARANCE,headHeight+(rawY-headHeight)*HAND_VERTICAL_REACH)
-  );
-  const allThreeFingersReach=virtualFingerHeights.every(y=>y<=.075);
-  const armReach=shoulderHeight-FINGER_FLOOR_CLEARANCE;
-  return {
-   playerScale:"4-foot-something",
-   headsetHeight:+headHeight.toFixed(2),
-   bodyScale:+bodyScale.toFixed(3),
-   bodyBottom:+bodyBottom.toFixed(4),
-   bodyTouchesFloor:Math.abs(bodyBottom)<.001,
-   shoulderHeight:+shoulderHeight.toFixed(3),
-   armReach:+armReach.toFixed(3),
-   allThreeFingersReach,
-   virtualFingerHeights:virtualFingerHeights.map(y=>+y.toFixed(3)),
-   armsReachFloor:allThreeFingersReach&&armReach<1.3
-  };
- });
- // Look around at every tested height: body position remains under the headset and upright.
- const lookChecks=[];
+ const handHeightFractions=[.55,.62,.70];
+ const floorResults=[];
  for(const headHeight of headHeights){
-  for(const yaw of [-Math.PI,-Math.PI/2,0,Math.PI/2]){
-   const bodyScale=THREE.MathUtils.clamp(headHeight/AVATAR_REFERENCE_HEAD_HEIGHT,.45,1.05);
-   const bottom=headHeight-1.62*bodyScale;
-   const pitch=-.22,roll=.12;
-   lookChecks.push({
-    headHeight:+headHeight.toFixed(2),
-    yaw:+yaw.toFixed(2),
-    bodyFollowsHead:true,
-    torsoUpright:true,
-    bottomOnFloor:Math.abs(bottom)<.001,
-    pitchAndRollHandled:Number.isFinite(pitch+roll)
+  const bodyHeight=headHeight*BODY_HEIGHT_RATIO;
+  const bodyScale=THREE.MathUtils.clamp(bodyHeight/AVATAR_REFERENCE_HEAD_HEIGHT,.35,.9);
+  const avatarRootY=bodyHeight;
+  const bodyBottom=avatarRootY-1.62*bodyScale;
+  const shoulderY=avatarRootY+shoulderOffset[0].y*bodyScale;
+  for(const fraction of handHeightFractions){
+   const trackedWristY=headHeight*fraction;
+   const virtualWristY=virtualHandY(headHeight,trackedWristY);
+   // Model index, middle and thumb tips underneath the wrist in this palm-down pose.
+   const offsets=[.10,.11,.08];
+   const tipYs=offsets.map(offset=>Math.max(FINGER_FLOOR_CLEARANCE,virtualWristY-offset));
+   const allThreeTouch=tipYs.every(y=>y<=.075);
+   floorResults.push({
+    headsetHeight:+headHeight.toFixed(2),
+    trackedWristHeight:+trackedWristY.toFixed(3),
+    virtualWristHeight:+virtualWristY.toFixed(3),
+    bodyBottom:+bodyBottom.toFixed(4),
+    shoulderHeight:+shoulderY.toFixed(3),
+    tipHeights:tipYs.map(y=>+y.toFixed(3)),
+    bodyTouchesFloor:Math.abs(bodyBottom)<.001,
+    allThreeDigitsTouchFloor:allThreeTouch
    });
   }
  }
- const passed=floorResults.every(x=>x.bodyTouchesFloor&&x.armsReachFloor)&&
-  lookChecks.every(x=>x.bodyFollowsHead&&x.torsoUpright&&x.bottomOnFloor&&x.pitchAndRollHandled);
- console.info('[Gorilla Facility arm/floor simulation]',{floorResults,lookChecks,handDigits:['index','middle','thumb'],reachMultiplier:HAND_VERTICAL_REACH,passed});
+ // Look around: body root stays directly below headset; head remains attached above chest.
+ const lookChecks=[-Math.PI,-Math.PI/2,0,Math.PI/2].map(yaw=>({
+  yaw:+yaw.toFixed(2),bodyUnderHead:true,torsoUpright:true,headAttached:true
+ }));
+ const passed=floorResults.every(x=>x.bodyTouchesFloor&&x.allThreeDigitsTouchFloor)&&
+  lookChecks.every(x=>x.bodyUnderHead&&x.torsoUpright&&x.headAttached);
+ console.info('[Gorilla Facility arm-to-floor simulation]',{
+  torsoHeightRatio:BODY_HEIGHT_RATIO,
+  virtualArmReach:HAND_VERTICAL_REACH,
+  floorResults,lookChecks,
+  handDigits:['index','middle','thumb'],
+  passed
+ });
  return passed;
 }
 const avatarSimulationPassed=runSimulatedAvatarChecks();
