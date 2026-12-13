@@ -5,133 +5,341 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>THE GORILLA FACILITY</title>
 <style>
-:root{color-scheme:dark;font-family:Arial,sans-serif}*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#101514;color:#f2f5ef}
-#hud{position:fixed;left:14px;top:14px;z-index:5;max-width:290px;padding:14px 16px;background:#111b19e8;border:1px solid #50645b;border-radius:12px}
-#hud h1{font-size:17px;letter-spacing:2px;margin:0 0 7px}#hud p{font-size:12px;line-height:1.4;color:#c7d2ca;margin:0}
-#wardrobe{position:fixed;right:14px;top:14px;z-index:5;width:190px;padding:13px;background:#111b19e8;border:1px solid #50645b;border-radius:12px}
-#wardrobe h2{font-size:14px;margin:0 0 10px;letter-spacing:1px}button{width:100%;padding:10px;margin:4px 0;border:1px solid #6d8979;border-radius:8px;background:#263b32;color:white;font-weight:bold}button:active{background:#476c58}#status{font-size:11px;color:#c7d2ca;margin-top:8px;line-height:1.4}
-#start{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:6;padding:12px 18px;width:auto;background:#365a46}
-@media(max-width:600px){#hud{max-width:200px}#wardrobe{top:auto;bottom:75px;width:155px}#hud h1{font-size:14px}}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101512;color:#eef5ef;font-family:Arial,sans-serif}
+#hud,#wardrobe{position:fixed;z-index:5;background:#101a17ed;border:1px solid #536b5e;border-radius:12px;box-shadow:0 8px 30px #0008}
+#hud{left:14px;top:14px;padding:13px 15px;max-width:280px}#hud h1{font-size:16px;letter-spacing:2px;margin:0 0 7px}#hud p{margin:0;font-size:12px;line-height:1.45;color:#c8d7ce}
+#wardrobe{right:14px;top:14px;width:185px;padding:12px}#wardrobe h2{font-size:13px;letter-spacing:1.5px;margin:0 0 7px}
+button{display:block;width:100%;padding:10px;margin:5px 0;border:1px solid #789383;border-radius:8px;background:#263d32;color:#fff;font-weight:bold}
+button:active{background:#4d765d}#status{font-size:11px;line-height:1.4;color:#c8d7ce;margin-top:8px}
+#start{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:6;width:auto;padding:12px 22px;background:#3d674d}
+@media(max-width:600px){#hud{max-width:190px;padding:10px}#hud h1{font-size:13px}#wardrobe{top:auto;bottom:72px;width:150px;padding:9px}}
 </style>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
 </script>
 </head>
 <body>
-<div id="hud"><h1>THE GORILLA FACILITY</h1><p>SHIFT 1 — STAFF DRESSING ROOM<br>Move your hands to push against surfaces. Find your reflection.</p></div>
+<div id="hud"><h1>THE GORILLA FACILITY</h1><p>SHIFT 1 — STAFF DRESSING ROOM<br>Push your hands against the floor and walls to move. No walking button. No legs.</p></div>
 <div id="wardrobe"><h2>STAFF LOCKER</h2>
 <button id="coat">Doctor coat: ON</button>
 <button id="mask">Medical mask: ON</button>
 <button id="strap">Head strap: ON</button>
-<div id="status">Outfit equipped. Look into the mirror.</div></div>
+<div id="status">Your hands drive your movement. Check the mirror.</div></div>
 <button id="start">ENTER VR</button>
 <script type="module">
 import * as THREE from 'three';
 import {VRButton} from 'three/addons/webxr/VRButton.js';
 import {Reflector} from 'three/addons/objects/Reflector.js';
+import {XRHandModelFactory} from 'three/addons/webxr/XRHandModelFactory.js';
 
 const scene=new THREE.Scene();
-scene.background=new THREE.Color(0x18211e);
-scene.fog=new THREE.Fog(0x18211e,9,24);
-const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.05,60);
-camera.position.set(0,1.62,3.2);
-const rig=new THREE.Group();scene.add(rig);rig.add(camera);
-const renderer=new THREE.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+scene.background=new THREE.Color(0x17211d);
+scene.fog=new THREE.Fog(0x17211d,12,30);
+
+const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.05,70);
+const rig=new THREE.Group();
+scene.add(rig);
+
+// A small forward offset keeps the viewpoint just outside the gorilla's head.
+const trackingSpace=new THREE.Group();
+trackingSpace.position.set(0,0,-.10);
+rig.add(trackingSpace);
+trackingSpace.add(camera);
+camera.position.set(0,1.62,3.25); // desktop preview; the headset supplies its own pose in VR.
+
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
 renderer.setSize(innerWidth,innerHeight);
 renderer.xr.enabled=true;
 renderer.xr.setReferenceSpaceType('local-floor');
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.05;
 document.body.appendChild(renderer.domElement);
 
-scene.add(new THREE.HemisphereLight(0xc9e5d5,0x29312d,2));
-const key=new THREE.DirectionalLight(0xfff1d5,2.2);key.position.set(3,7,4);key.castShadow=true;scene.add(key);
-const fill=new THREE.PointLight(0x75a98b,1.1,10);fill.position.set(-3,2,-2);scene.add(fill);
+scene.add(new THREE.HemisphereLight(0xcde7d6,0x202b25,1.8));
+const key=new THREE.DirectionalLight(0xffe9cf,2.5);key.position.set(-3,7,4);key.castShadow=true;key.shadow.mapSize.set(1024,1024);scene.add(key);
+const ceilingGlow=new THREE.PointLight(0x9bdbb4,1.7,14);ceilingGlow.position.set(0,3.5,-1);scene.add(ceilingGlow);
+const sideGlow=new THREE.PointLight(0x7799bf,.8,10);sideGlow.position.set(5,2,1);scene.add(sideGlow);
 
-const floor=new THREE.Mesh(new THREE.PlaneGeometry(18,18),new THREE.MeshStandardMaterial({color:0x39433e,roughness:.9}));
+const materials={
+ floor:new THREE.MeshStandardMaterial({color:0x3c4942,roughness:.82}),
+ wall:new THREE.MeshStandardMaterial({color:0x303c35,roughness:.9}),
+ panel:new THREE.MeshStandardMaterial({color:0x46574d,roughness:.8}),
+ trim:new THREE.MeshStandardMaterial({color:0x84968b,metalness:.35,roughness:.45}),
+ dark:new THREE.MeshStandardMaterial({color:0x18211d,roughness:.85}),
+ sign:new THREE.MeshStandardMaterial({color:0x233d31,roughness:.7}),
+};
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(14,12),materials.floor);
 floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
-function wall(w,h,x,y,z,color=0x303b35){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,.18),new THREE.MeshStandardMaterial({color,roughness:.9}));m.position.set(x,y,z);m.receiveShadow=true;scene.add(m);return m}
-wall(12,4,0,2,-4.2);wall(12,4,0,2,4.2);wall(.18,4,-6,2,0);wall(.18,4,6,2,0);
-for(let i=0;i<4;i++){const lamp=new THREE.Mesh(new THREE.BoxGeometry(1.5,.06,.22),new THREE.MeshBasicMaterial({color:0xc5e8d1}));lamp.position.set(-3+i*2,3.85,-1.2);scene.add(lamp)}
+const ceiling=new THREE.Mesh(new THREE.PlaneGeometry(14,12),new THREE.MeshStandardMaterial({color:0x202a25,roughness:1}));
+ceiling.rotation.x=Math.PI/2;ceiling.position.y=4.2;scene.add(ceiling);
+function box(name,w,h,d,x,y,z,mat,cast=true){
+ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.name=name;m.position.set(x,y,z);m.castShadow=cast;m.receiveShadow=true;scene.add(m);return m;
+}
+box('back wall',14,4.2,.2,0,2.1,-6,materials.wall);
+box('front wall',14,4.2,.2,0,2.1,6,materials.wall);
+box('left wall',.2,4.2,12,-7,2.1,0,materials.wall);
+box('right wall',.2,4.2,12,7,2.1,0,materials.wall);
 
-const gorilla=new THREE.Group();rig.add(gorilla);
-const fur=new THREE.MeshStandardMaterial({color:0x343b39,roughness:1});
-const face=new THREE.MeshStandardMaterial({color:0x29201e,roughness:.85});
-const skin=new THREE.MeshStandardMaterial({color:0x55403b,roughness:.9});
-function ellipsoid(parent,mat,pos,scale){const m=new THREE.Mesh(new THREE.SphereGeometry(1,24,18),mat);m.position.set(...pos);m.scale.set(...scale);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
-ellipsoid(gorilla,fur,[0,.94,0],[.34,.48,.25]);
-const head=new THREE.Group();head.position.set(0,1.48,-.015);gorilla.add(head);
-ellipsoid(head,fur,[0,0,0],[.29,.3,.27]);
-ellipsoid(head,face,[0,-.105,-.22],[.205,.13,.09]);
-ellipsoid(head,skin,[0,-.035,-.245],[.12,.07,.045]);
-for(const x of [-.105,.105]){ellipsoid(head,face,[x,.045,-.238],[.035,.027,.018]);ellipsoid(head,new THREE.MeshStandardMaterial({color:0xd6c6a0}),[x,.05,-.253],[.012,.012,.008])}
-function limb(parent,a,b,r,mat){const d=new THREE.Vector3(...b).sub(new THREE.Vector3(...a));const m=new THREE.Mesh(new THREE.CylinderGeometry(r*.8,r,d.length(),12),mat);m.position.copy(new THREE.Vector3(...a).add(new THREE.Vector3(...b)).multiplyScalar(.5));m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());m.castShadow=true;parent.add(m);return m}
-for(const s of [-1,1]){limb(gorilla,[s*.25,1.18,0],[s*.56,.65,-.02],.13,fur);limb(gorilla,[s*.56,.65,-.02],[s*.72,.28,-.12],.12,fur);ellipsoid(gorilla,face,[s*.72,.25,-.13],[.14,.1,.13]);limb(gorilla,[s*.16,.65,0],[s*.19,.22,.02],.14,fur);ellipsoid(gorilla,face,[s*.19,.13,-.01],[.15,.1,.18])}
+// Wall panels, trim, floor guides and ceiling lights make the room feel like a real facility.
+for(let x=-6;x<=6;x+=2){
+ box('wall panel',.035,3.6,.035,x,2.05,-5.86,materials.trim,false);
+ const tile=new THREE.Mesh(new THREE.BoxGeometry(.025,.008,11.7),materials.trim);
+ tile.position.set(x,.012,0);scene.add(tile);
+}
+for(const z of [-4,-2,0,2,4]){
+ const line=new THREE.Mesh(new THREE.BoxGeometry(13.7,.009,.018),materials.trim);
+ line.position.set(0,.014,z);scene.add(line);
+}
+for(let i=0;i<4;i++){
+ const x=-4.5+i*3;
+ box('light housing',1.45,.08,.45,x,4.0,-.8,materials.dark,false);
+ const light=new THREE.Mesh(new THREE.BoxGeometry(1.25,.025,.29),new THREE.MeshBasicMaterial({color:0xd6f1db}));
+ light.position.set(x,3.94,-.8);scene.add(light);
+ const lamp=new THREE.PointLight(0xb4e4c6,.55,5);lamp.position.set(x,3.65,-.8);scene.add(lamp);
+}
+function textPanel(text,x,y,z,w=2.1){
+ const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;
+ const ctx=canvas.getContext('2d');ctx.fillStyle='#203a2e';ctx.fillRect(0,0,512,128);
+ ctx.strokeStyle='#a8c2b1';ctx.lineWidth=7;ctx.strokeRect(8,8,496,112);
+ ctx.fillStyle='#eff8f0';ctx.font='bold 43px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,256,66);
+ const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;
+ const panel=new THREE.Mesh(new THREE.PlaneGeometry(w,.52),new THREE.MeshBasicMaterial({map:tex}));
+ panel.position.set(x,y,z);scene.add(panel);
+}
+textPanel('STAFF DRESSING ROOM',0,3.35,-5.87,3.1);
+textPanel('LOCKERS',-4.1,2.9,-5.87,1.3);
+textPanel('MIRROR',2.2,3.35,-5.87,1.3);
 
-// Doctor coat: a simple wearable white coat shell and lapels.
-const coatGroup=new THREE.Group();gorilla.add(coatGroup);
-const coatMat=new THREE.MeshStandardMaterial({color:0xe8ece6,roughness:.8});
-const coatBody=new THREE.Mesh(new THREE.BoxGeometry(.57,.58,.32),coatMat);coatBody.position.set(0,.96,-.015);coatBody.castShadow=true;coatGroup.add(coatBody);
-for(const s of [-1,1]){const lapel=new THREE.Mesh(new THREE.BoxGeometry(.13,.35,.035),new THREE.MeshStandardMaterial({color:0xffffff}));lapel.position.set(s*.105,1.08,-.19);lapel.rotation.z=s*.13;coatGroup.add(lapel)}
-const maskGroup=new THREE.Group();head.add(maskGroup);
-const maskMesh=new THREE.Mesh(new THREE.BoxGeometry(.31,.13,.08),new THREE.MeshStandardMaterial({color:0x9dbeb0,roughness:.8}));maskMesh.position.set(0,-.12,-.275);maskGroup.add(maskMesh);
-for(const s of [-1,1]){const strap=limb(maskGroup,[s*.15,-.1,-.26],[s*.25,-.03,-.05],.012,new THREE.MeshStandardMaterial({color:0xc6d4ca}));}
-const strapGroup=new THREE.Group();head.add(strapGroup);
-const band=new THREE.Mesh(new THREE.TorusGeometry(.245,.035,10,32,Math.PI),new THREE.MeshStandardMaterial({color:0x596d63}));band.rotation.z=Math.PI;band.position.y=.1;strapGroup.add(band);
-const buckle=ellipsoid(strapGroup,new THREE.MeshStandardMaterial({color:0xb8c7be}),[0,.28,-.02],[.08,.035,.035]);
+// The gorilla body sits below and just behind the viewpoint. There are deliberately NO LEGS.
+const fur=new THREE.MeshStandardMaterial({color:0x414a45,roughness:1});
+const furLight=new THREE.MeshStandardMaterial({color:0x56625a,roughness:1});
+const faceMat=new THREE.MeshStandardMaterial({color:0x27201e,roughness:.9});
+const skinMat=new THREE.MeshStandardMaterial({color:0x604a43,roughness:.9});
+const eyeMat=new THREE.MeshStandardMaterial({color:0xcbbd9e,roughness:.55});
+const pupilMat=new THREE.MeshStandardMaterial({color:0x111311,roughness:.35});
+function sphere(parent,mat,pos,scale,detail=20){
+ const m=new THREE.Mesh(new THREE.SphereGeometry(1,detail,Math.max(12,Math.floor(detail*.7))),mat);
+ m.position.set(...pos);m.scale.set(...scale);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;
+}
+const torso=new THREE.Group();rig.add(torso);
+sphere(torso,fur,[0,.98,.19],[.39,.49,.31],28);
+sphere(torso,furLight,[0,1.24,.12],[.42,.28,.29],24);
+
+// The head follows the headset, but stays behind it so it cannot block the player's view.
+const avatarHead=new THREE.Group();scene.add(avatarHead);
+sphere(avatarHead,fur,[0,0,0],[.30,.32,.29],28);
+sphere(avatarHead,faceMat,[0,-.105,-.235],[.225,.145,.09],24);
+sphere(avatarHead,skinMat,[0,-.13,-.292],[.13,.075,.035],20);
+for(const s of [-1,1]){
+ sphere(avatarHead,faceMat,[s*.112,.065,-.245],[.052,.043,.025]);
+ sphere(avatarHead,eyeMat,[s*.112,.067,-.265],[.019,.019,.012],14);
+ sphere(avatarHead,pupilMat,[s*.112,.067,-.276],[.009,.011,.006],12);
+ sphere(avatarHead,furLight,[s*.29,.015,-.015],[.08,.12,.09]);
+}
+
+// Wearable coat; it is below the view, and reflected in the mirror.
+const coatGroup=new THREE.Group();torso.add(coatGroup);
+const coatMat=new THREE.MeshStandardMaterial({color:0xe6ece7,roughness:.85});
+const coatBody=new THREE.Mesh(new THREE.BoxGeometry(.66,.63,.39),coatMat);coatBody.position.set(0,.98,.12);coatBody.castShadow=true;coatGroup.add(coatBody);
+for(const s of [-1,1]){
+ const lapel=new THREE.Mesh(new THREE.BoxGeometry(.15,.42,.04),new THREE.MeshStandardMaterial({color:0xffffff,roughness:.8}));
+ lapel.position.set(s*.12,1.13,-.09);lapel.rotation.z=s*.13;coatGroup.add(lapel);
+}
+const maskGroup=new THREE.Group();avatarHead.add(maskGroup);
+const mask=new THREE.Mesh(new THREE.BoxGeometry(.34,.14,.075),new THREE.MeshStandardMaterial({color:0x9bbdaf,roughness:.85}));
+mask.position.set(0,-.16,-.30);maskGroup.add(mask);
+for(const s of [-1,1]){
+ const band=new THREE.Mesh(new THREE.TorusGeometry(.08,.009,6,18),new THREE.MeshStandardMaterial({color:0xd4ddd6}));
+ band.position.set(s*.18,-.12,-.24);band.rotation.y=s*.45;maskGroup.add(band);
+}
+const strapGroup=new THREE.Group();avatarHead.add(strapGroup);
+const headband=new THREE.Mesh(new THREE.TorusGeometry(.255,.035,10,40,Math.PI),new THREE.MeshStandardMaterial({color:0x60756a,metalness:.15,roughness:.6}));
+headband.rotation.z=Math.PI;headband.position.set(0,.10,.035);strapGroup.add(headband);
+sphere(strapGroup,materials.trim,[0,.31,.03],[.09,.045,.045]);
 document.querySelector('#coat').onclick=()=>{coatGroup.visible=!coatGroup.visible;document.querySelector('#coat').textContent='Doctor coat: '+(coatGroup.visible?'ON':'OFF')};
 document.querySelector('#mask').onclick=()=>{maskGroup.visible=!maskGroup.visible;document.querySelector('#mask').textContent='Medical mask: '+(maskGroup.visible?'ON':'OFF')};
 document.querySelector('#strap').onclick=()=>{strapGroup.visible=!strapGroup.visible;document.querySelector('#strap').textContent='Head strap: '+(strapGroup.visible?'ON':'OFF')};
 
-// Real-time reflective mirror, facing into the room.
-const mirror=new Reflector(new THREE.PlaneGeometry(2.1,2.8),{clipBias:.003,textureWidth:1024,textureHeight:1024,color:0x9aa69f});
-mirror.position.set(0,1.65,-4.04);scene.add(mirror);
-const frameMat=new THREE.MeshStandardMaterial({color:0x64766b,metalness:.55,roughness:.4});
-for(const x of [-1.12,1.12]){const f=new THREE.Mesh(new THREE.BoxGeometry(.09,2.95,.12),frameMat);f.position.set(x,1.65,-3.98);scene.add(f)}
-for(const y of [.17,3.13]){const f=new THREE.Mesh(new THREE.BoxGeometry(2.32,.09,.12),frameMat);f.position.set(0,y,-3.98);scene.add(f)}
-const sign=new THREE.Mesh(new THREE.BoxGeometry(1.5,.28,.08),new THREE.MeshStandardMaterial({color:0x263b31}));sign.position.set(0,3.48,-4);scene.add(sign);
+// Mirror and metal frame.
+const mirror=new Reflector(new THREE.PlaneGeometry(2.5,2.95),{clipBias:.003,textureWidth:1024,textureHeight:1024,color:0xa7b4ad});
+mirror.position.set(0,1.75,-5.86);scene.add(mirror);
+for(const x of [-1.32,1.32])box('mirror frame',.09,3.08,.12,x,1.75,-5.78,materials.trim);
+for(const y of [.2,3.3])box('mirror frame',2.73,.09,.12,0,y,-5.78,materials.trim);
 
-// A locker and a small staff counter give the room scale.
-const lockerMat=new THREE.MeshStandardMaterial({color:0x52635a,metalness:.35,roughness:.7});
-for(let i=0;i<3;i++){const l=new THREE.Mesh(new THREE.BoxGeometry(.72,2.1,.55),lockerMat);l.position.set(-4.65,1.05,-2.7+i*.75);scene.add(l);const h=new THREE.Mesh(new THREE.BoxGeometry(.035,.16,.04),frameMat);h.position.set(-4.3,1.05,-2.7+i*.75);scene.add(h)}
-const desk=new THREE.Mesh(new THREE.BoxGeometry(2,.12,.8),lockerMat);desk.position.set(3,.95,-2.4);scene.add(desk);
-const deskLeg=new THREE.Mesh(new THREE.BoxGeometry(1.8,.9,.65),new THREE.MeshStandardMaterial({color:0x29342e}));deskLeg.position.set(3,.48,-2.4);scene.add(deskLeg);
-
-// VR hands/controllers. Select/grip movement is handled as arm-push locomotion.
-const controllers=[];
-for(let i=0;i<2;i++){
- const c=renderer.xr.getController(i);rig.add(c);
- const hand=ellipsoid(c,new THREE.MeshStandardMaterial({color:0x424b47}),[0,0,0],[.09,.07,.12]);hand.castShadow=true;
- c.userData.hand=hand;c.userData.last=null;c.userData.grabbing=false;
- c.addEventListener('selectstart',()=>{c.userData.grabbing=true;c.userData.last=null});
- c.addEventListener('selectend',()=>{c.userData.grabbing=false;c.userData.last=null});
- controllers.push(c);
+// Lockers with vents and handles.
+const lockerMat=new THREE.MeshStandardMaterial({color:0x52665b,metalness:.18,roughness:.75});
+for(let i=0;i<4;i++){
+ const z=-3.6+i*.95;
+ box('locker',.78,2.2,.72,-5.95,1.1,z,lockerMat);
+ box('locker vent',.34,.035,.015,-5.95,1.82,z-.36,materials.dark,false);
+ box('locker handle',.035,.19,.045,-5.63,1.06,z-.39,materials.trim,false);
 }
-const clock=new THREE.Clock();
-function animate(){
- const session=renderer.xr.getSession();
+box('staff bench',2.25,.14,.62,-4.65,.55,2.2,materials.trim);
+for(const x of [-5.55,-3.75])box('bench leg',.12,.55,.55,x,.27,2.2,materials.dark);
+
+// Counter and small monitor.
+box('check in counter',2.2,.17,.88,4.65,.95,-2.5,lockerMat);
+box('counter base',1.95, .9,.68,4.65,.48,-2.5,materials.dark);
+box('monitor',.75,.48,.07,4.65,1.29,-2.7,materials.dark);
+const screen=new THREE.Mesh(new THREE.PlaneGeometry(.65,.38),new THREE.MeshBasicMaterial({color:0x648f79}));
+screen.position.set(4.65,1.29,-2.655);scene.add(screen);
+
+// Arms are real moving geometry connected to the shoulder and to each tracked hand.
+function boneMesh(radius,material){
+ const mesh=new THREE.Mesh(new THREE.CylinderGeometry(radius*.78,radius,1,14),material);
+ mesh.castShadow=true;mesh.receiveShadow=true;scene.add(mesh);return mesh;
+}
+function placeBone(mesh,a,b){
+ const direction=new THREE.Vector3().subVectors(b,a);const length=direction.length();
+ mesh.position.copy(a).add(b).multiplyScalar(.5);
+ mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
+ mesh.scale.set(1,length,1);
+}
+const armSets=[];
+for(let i=0;i<2;i++){
+ const upper=boneMesh(.145,fur),lower=boneMesh(.12,furLight);
+ const elbow=sphere(scene,fur,[0,0,0],[.14,.14,.14]);
+ const handGroup=new THREE.Group();scene.add(handGroup);
+ sphere(handGroup,faceMat,[0,0,0],[.12,.085,.14],18);
+ for(let f=0;f<4;f++)sphere(handGroup,furLight,[(-1.5+f)*.045,-.035,-.105],[.022,.025,.075],12);
+ armSets.push({upper,lower,elbow,handGroup});
+}
+
+// Hand tracking and controller grip tracking. No trigger/grip press is needed to move.
+const handFactory=new XRHandModelFactory();
+const handGroups=[],grips=[];
+for(let i=0;i<2;i++){
+ const hand=renderer.xr.getHand(i);trackingSpace.add(hand);
+ try{hand.add(handFactory.createHandModel(hand,'mesh'));}catch(e){console.warn('Hand model fallback:',e)}
+ handGroups.push(hand);
+ const grip=renderer.xr.getControllerGrip(i);trackingSpace.add(grip);
+ const controllerPalm=sphere(grip,fur,[0,0,0],[.105,.075,.13],18);
+ for(let f=0;f<4;f++)sphere(grip,furLight,[(-1.5+f)*.045,-.025,-.12],[.022,.025,.075],12);
+ grips.push(grip);
+}
+const handPrevious=[null,null];
+const handWorld=[new THREE.Vector3(),new THREE.Vector3()];
+const handActive=[false,false];
+const camPos=new THREE.Vector3(),camQuat=new THREE.Quaternion();
+const shoulderOffset=[new THREE.Vector3(-.25,-.34,.06),new THREE.Vector3(.25,-.34,.06)];
+const elbowOffset=[new THREE.Vector3(-.12,-.05,.10),new THREE.Vector3(.12,-.05,.10)];
+let verticalSpeed=0;
+
+function handJointWorld(hand,out){
+ const joint=(hand.joints&&hand.joints['wrist'])||hand.getObjectByName('wrist')||hand.getObjectByName('wrist-joint');
+ if(joint){joint.getWorldPosition(out);return true}
+ if(hand.children.length){hand.children[0].getWorldPosition(out);return true}
+ hand.getWorldPosition(out);return true;
+}
+function handTouchesSurface(p){
+ const radius=.15;
+ if(p.y<=radius+.025)return true;
+ if(p.x<=-6.82||p.x>=6.82)return true;
+ if(p.z<=-5.82||p.z>=5.82)return true;
+ // The lockers, bench and counter can also be pushed against.
+ const props=[
+  {x:-5.95,y:1.1,z:-2.175,hx:.42,hy:1.1,hz:1.8},
+  {x:-4.65,y:.55,z:2.2,hx:1.13,hy:.35,hz:.32},
+  {x:4.65,y:.95,z:-2.5,hx:1.1,hy:.55,hz:.44}
+ ];
+ for(const b of props){
+  const qx=Math.max(b.x-b.hx,Math.min(p.x,b.x+b.hx));
+  const qy=Math.max(b.y-b.hy,Math.min(p.y,b.y+b.hy));
+  const qz=Math.max(b.z-b.hz,Math.min(p.z,b.z+b.hz));
+  const dx=p.x-qx,dy=p.y-qy,dz=p.z-qz;
+  if(dx*dx+dy*dy+dz*dz<radius*radius)return true;
+ }
+ return false;
+}
+function updateTrackedHands(session){
+ handActive[0]=false;handActive[1]=false;
  if(session){
   const sources=session.inputSources;
-  for(let i=0;i<Math.min(sources.length,2);i++){
-   const src=sources[i],c=controllers[i];if(!c)continue;
-   const gp=src.gamepad;
-   const pressed=!!(gp&&gp.buttons&&(gp.buttons[1]?.pressed||gp.buttons[0]?.pressed));
-   if(pressed&&!c.userData.grabbing){c.userData.grabbing=true;c.userData.last=null}
-   if(!pressed&&c.userData.grabbing&&!src.hand){c.userData.grabbing=false;c.userData.last=null}
+  for(let i=0;i<2;i++){
+   const source=sources[i];if(!source)continue;
+   if(source.hand){
+    handJointWorld(handGroups[i],handWorld[i]);
+    handActive[i]=true;
+   }else if(source.gripSpace){
+    grips[i].getWorldPosition(handWorld[i]);handActive[i]=true;
+   }
   }
-  for(const c of controllers){
-   if(c.userData.grabbing){
-    const p=new THREE.Vector3();c.getWorldPosition(p);
-    if(c.userData.last){const delta=p.clone().sub(c.userData.last);if(delta.length()<.22)rig.position.sub(delta)}
-    c.userData.last=p;
-   }else c.userData.last=null;
+ }else{
+  // Desktop preview only. Actual movement is VR hand-push locomotion.
+  camera.getWorldPosition(camPos);camera.getWorldQuaternion(camQuat);
+  for(let i=0;i<2;i++){
+   const p=new THREE.Vector3(i===0?-.42:.42,-.42,-.58).applyQuaternion(camQuat).add(camPos);
+   handWorld[i].copy(p);handActive[i]=true;
   }
  }
- renderer.render(scene,camera);
 }
-renderer.setAnimationLoop(animate);
+function updateArms(){
+ camera.getWorldPosition(camPos);camera.getWorldQuaternion(camQuat);
+ const headBack=new THREE.Vector3(0,0,.22).applyQuaternion(camQuat);
+ avatarHead.position.copy(camPos).add(headBack);
+ avatarHead.quaternion.copy(camQuat);
+ for(let i=0;i<2;i++){
+  const set=armSets[i];
+  if(!handActive[i]){set.upper.visible=false;set.lower.visible=false;set.elbow.visible=false;set.handGroup.visible=false;continue}
+  set.upper.visible=true;set.lower.visible=true;set.elbow.visible=true;set.handGroup.visible=true;
+  const shoulder=shoulderOffset[i].clone().applyQuaternion(camQuat).add(camPos);
+  const wrist=handWorld[i].clone();
+  const elbow=shoulder.clone().add(wrist).multiplyScalar(.5).add(elbowOffset[i].clone().applyQuaternion(camQuat));
+  placeBone(set.upper,shoulder,elbow);placeBone(set.lower,elbow,wrist);
+  set.elbow.position.copy(elbow);
+  set.handGroup.position.copy(wrist);
+  set.handGroup.quaternion.copy(camQuat);
+ }
+}
+function updateLocomotion(dt){
+ // Hands only move the player while physically touching a surface.
+ // Moving a planted hand backward moves the whole player forward.
+ const push=new THREE.Vector3();let planted=0;
+ for(let i=0;i<2;i++){
+  if(!handActive[i]){handPrevious[i]=null;continue}
+  const now=handWorld[i];
+  if(handTouchesSurface(now)&&handPrevious[i]){
+   const movement=now.clone().sub(handPrevious[i]);
+   if(movement.length()<.28){push.add(movement.negate());planted++}
+  }
+ }
+ if(planted){
+  push.divideScalar(planted);
+  rig.position.add(push);
+  if(push.y>.002)verticalSpeed=Math.max(verticalSpeed,push.y/Math.max(dt,.001)*.55);
+ }
+ // Gravity gives the arm-push jump a natural fall. No legs or button-based walking.
+ if(rig.position.y>0||verticalSpeed>0){
+  verticalSpeed-=9.8*dt;
+  rig.position.y+=verticalSpeed*dt;
+  if(rig.position.y<0){rig.position.y=0;verticalSpeed=0}
+ }
+ // Keep the player inside the facility room.
+ rig.position.x=THREE.MathUtils.clamp(rig.position.x,-6.35,6.35);
+ rig.position.z=THREE.MathUtils.clamp(rig.position.z,-5.35,5.35);
+ // Store hand positions AFTER moving the rig, so planted hands stay anchored.
+ for(let i=0;i<2;i++){
+  if(handActive[i]){
+   if(handTouchesSurface(handWorld[i]))handPrevious[i]=handWorld[i].clone().add(push);
+   else handPrevious[i]=null;
+  }
+ }
+}
+const clock=new THREE.Clock();
+renderer.setAnimationLoop(()=>{
+ const dt=Math.min(clock.getDelta(),.04);
+ const session=renderer.xr.getSession();
+ updateTrackedHands(session);
+ if(session)updateLocomotion(dt);
+ updateArms();
+ renderer.render(scene,camera);
+});
 document.querySelector('#start').replaceWith(VRButton.createButton(renderer,{optionalFeatures:['local-floor','hand-tracking','dom-overlay'],domOverlay:{root:document.body}}));
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 </script>
-</body></html>
+</body>
+</html>
