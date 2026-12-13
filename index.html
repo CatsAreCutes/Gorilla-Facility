@@ -30,7 +30,6 @@ button:active{background:#4d765d}#status{font-size:11px;line-height:1.4;color:#c
 import * as THREE from 'three';
 import {VRButton} from 'three/addons/webxr/VRButton.js';
 import {Reflector} from 'three/addons/objects/Reflector.js';
-import {XRHandModelFactory} from 'three/addons/webxr/XRHandModelFactory.js';
 
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x17211d);
@@ -125,12 +124,15 @@ function sphere(parent,mat,pos,scale,detail=20){
  const m=new THREE.Mesh(new THREE.SphereGeometry(1,detail,Math.max(12,Math.floor(detail*.7))),mat);
  m.position.set(...pos);m.scale.set(...scale);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;
 }
-const torso=new THREE.Group();rig.add(torso);
-sphere(torso,fur,[0,.98,.19],[.39,.49,.31],28);
-sphere(torso,furLight,[0,1.24,.12],[.42,.28,.29],24);
+// One shared avatar root keeps the head, neck, chest and torso physically connected.
+// Its position follows the headset every frame; the torso stays upright while the head can tilt.
+const avatarRoot=new THREE.Group();scene.add(avatarRoot);
+const torso=new THREE.Group();avatarRoot.add(torso);
+sphere(torso,fur,[0,-.78,.13],[.4,.51,.31],28);
+sphere(torso,furLight,[0,-.48,.08],[.38,.30,.29],24);
+sphere(torso,fur,[0,-.30,.015],[.205,.24,.22],24);
 
-// The head follows the headset, but stays behind it so it cannot block the player's view.
-const avatarHead=new THREE.Group();scene.add(avatarHead);
+const avatarHead=new THREE.Group();avatarRoot.add(avatarHead);
 sphere(avatarHead,fur,[0,0,0],[.30,.32,.29],28);
 sphere(avatarHead,faceMat,[0,-.105,-.235],[.225,.145,.09],24);
 sphere(avatarHead,skinMat,[0,-.13,-.292],[.13,.075,.035],20);
@@ -144,10 +146,10 @@ for(const s of [-1,1]){
 // Wearable coat; it is below the view, and reflected in the mirror.
 const coatGroup=new THREE.Group();torso.add(coatGroup);
 const coatMat=new THREE.MeshStandardMaterial({color:0xe6ece7,roughness:.85});
-const coatBody=new THREE.Mesh(new THREE.BoxGeometry(.66,.63,.39),coatMat);coatBody.position.set(0,.98,.12);coatBody.castShadow=true;coatGroup.add(coatBody);
+const coatBody=new THREE.Mesh(new THREE.BoxGeometry(.70,.68,.42),coatMat);coatBody.position.set(0,-.59,.12);coatBody.castShadow=true;coatGroup.add(coatBody);
 for(const s of [-1,1]){
  const lapel=new THREE.Mesh(new THREE.BoxGeometry(.15,.42,.04),new THREE.MeshStandardMaterial({color:0xffffff,roughness:.8}));
- lapel.position.set(s*.12,1.13,-.09);lapel.rotation.z=s*.13;coatGroup.add(lapel);
+ lapel.position.set(s*.13,-.43,-.105);lapel.rotation.z=s*.13;coatGroup.add(lapel);
 }
 const maskGroup=new THREE.Group();avatarHead.add(maskGroup);
 const mask=new THREE.Mesh(new THREE.BoxGeometry(.34,.14,.075),new THREE.MeshStandardMaterial({color:0x9bbdaf,roughness:.85}));
@@ -193,6 +195,19 @@ function boneMesh(radius,material){
  const mesh=new THREE.Mesh(new THREE.CylinderGeometry(radius*.78,radius,1,14),material);
  mesh.castShadow=true;mesh.receiveShadow=true;scene.add(mesh);return mesh;
 }
+function addGorillaDigits(parent,material,thumbSide){
+ // Four separate long fingers plus one opposable thumb: five digits on each gorilla hand.
+ for(let f=0;f<4;f++){
+  const x=(f-1.5)*.052;
+  const finger=sphere(parent,material,[x,-.022,-.17],[.024,.026,.09],16);
+  finger.rotation.x=-.08;
+  sphere(parent,material,[x*1.08,-.025,-.235],[.021,.023,.035],14);
+ }
+ const thumbBase=sphere(parent,material,[thumbSide*.115,-.005,-.055],[.043,.034,.075],16);
+ thumbBase.rotation.y=thumbSide*.42;
+ const thumbTip=sphere(parent,material,[thumbSide*.16,-.022,-.115],[.032,.028,.055],14);
+ thumbTip.rotation.y=thumbSide*.3;
+}
 function placeBone(mesh,a,b){
  const direction=new THREE.Vector3().subVectors(b,a);const length=direction.length();
  mesh.position.copy(a).add(b).multiplyScalar(.5);
@@ -205,24 +220,20 @@ for(let i=0;i<2;i++){
  const elbow=sphere(scene,fur,[0,0,0],[.14,.14,.14]);
  const handGroup=new THREE.Group();scene.add(handGroup);
  sphere(handGroup,faceMat,[0,0,0],[.12,.085,.14],18);
- for(let f=0;f<4;f++)sphere(handGroup,furLight,[(-1.5+f)*.045,-.035,-.105],[.022,.025,.075],12);
+ addGorillaDigits(handGroup,furLight,i===0?-1:1);
  armSets.push({upper,lower,elbow,handGroup});
 }
 
-// Hand tracking and controller grip tracking. No trigger/grip press is needed to move.
-const handFactory=new XRHandModelFactory();
+// Use tracked wrists only; custom gorilla hands supply four fingers and a thumb
+// without stacking a second generic hand model over them.
 const handGroups=[],grips=[];
 for(let i=0;i<2;i++){
- const hand=renderer.xr.getHand(i);trackingSpace.add(hand);
- try{hand.add(handFactory.createHandModel(hand,'mesh'));}catch(e){console.warn('Hand model fallback:',e)}
- handGroups.push(hand);
- const grip=renderer.xr.getControllerGrip(i);trackingSpace.add(grip);
- const controllerPalm=sphere(grip,fur,[0,0,0],[.105,.075,.13],18);
- for(let f=0;f<4;f++)sphere(grip,furLight,[(-1.5+f)*.045,-.025,-.12],[.022,.025,.075],12);
- grips.push(grip);
+ const hand=renderer.xr.getHand(i);trackingSpace.add(hand);handGroups.push(hand);
+ const grip=renderer.xr.getControllerGrip(i);trackingSpace.add(grip);grips.push(grip);
 }
 const handPrevious=[null,null];
 const handWorld=[new THREE.Vector3(),new THREE.Vector3()];
+const handQuaternion=[new THREE.Quaternion(),new THREE.Quaternion()];
 const handActive=[false,false];
 const camPos=new THREE.Vector3(),camQuat=new THREE.Quaternion();
 const shoulderOffset=[new THREE.Vector3(-.25,-.34,.06),new THREE.Vector3(.25,-.34,.06)];
@@ -234,6 +245,10 @@ function handJointWorld(hand,out){
  if(joint){joint.getWorldPosition(out);return true}
  if(hand.children.length){hand.children[0].getWorldPosition(out);return true}
  hand.getWorldPosition(out);return true;
+}
+function handJointQuaternion(hand,out){
+ const joint=(hand.joints&&hand.joints['wrist'])||hand.getObjectByName('wrist')||hand.getObjectByName('wrist-joint');
+ if(joint)joint.getWorldQuaternion(out);else hand.getWorldQuaternion(out);
 }
 function handTouchesSurface(p){
  const radius=.15;
@@ -263,9 +278,12 @@ function updateTrackedHands(session){
    const source=sources[i];if(!source)continue;
    if(source.hand){
     handJointWorld(handGroups[i],handWorld[i]);
+    handJointQuaternion(handGroups[i],handQuaternion[i]);
     handActive[i]=true;
    }else if(source.gripSpace){
-    grips[i].getWorldPosition(handWorld[i]);handActive[i]=true;
+    grips[i].getWorldPosition(handWorld[i]);
+    grips[i].getWorldQuaternion(handQuaternion[i]);
+    handActive[i]=true;
    }
   }
  }else{
@@ -273,26 +291,34 @@ function updateTrackedHands(session){
   camera.getWorldPosition(camPos);camera.getWorldQuaternion(camQuat);
   for(let i=0;i<2;i++){
    const p=new THREE.Vector3(i===0?-.42:.42,-.42,-.58).applyQuaternion(camQuat).add(camPos);
-   handWorld[i].copy(p);handActive[i]=true;
+   handWorld[i].copy(p);handQuaternion[i].copy(camQuat);handActive[i]=true;
   }
  }
 }
 function updateArms(){
  camera.getWorldPosition(camPos);camera.getWorldQuaternion(camQuat);
- const headBack=new THREE.Vector3(0,0,.22).applyQuaternion(camQuat);
- avatarHead.position.copy(camPos).add(headBack);
- avatarHead.quaternion.copy(camQuat);
+
+ // The whole avatar follows headset position. The body follows yaw and stays upright;
+ // the head can tilt independently while remaining joined to the neck.
+ const forward=new THREE.Vector3(0,0,-1).applyQuaternion(camQuat);
+ const yaw=Math.atan2(-forward.x,-forward.z);
+ const yawRotation=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),yaw);
+ avatarRoot.position.copy(camPos).add(new THREE.Vector3(0,0,.36).applyQuaternion(yawRotation));
+ avatarRoot.quaternion.copy(yawRotation);
+ avatarHead.position.set(0,0,0);
+ avatarHead.quaternion.copy(yawRotation.clone().invert().multiply(camQuat));
+
  for(let i=0;i<2;i++){
   const set=armSets[i];
   if(!handActive[i]){set.upper.visible=false;set.lower.visible=false;set.elbow.visible=false;set.handGroup.visible=false;continue}
   set.upper.visible=true;set.lower.visible=true;set.elbow.visible=true;set.handGroup.visible=true;
-  const shoulder=shoulderOffset[i].clone().applyQuaternion(camQuat).add(camPos);
+  const shoulder=avatarRoot.localToWorld(shoulderOffset[i].clone());
   const wrist=handWorld[i].clone();
   const elbow=shoulder.clone().add(wrist).multiplyScalar(.5).add(elbowOffset[i].clone().applyQuaternion(camQuat));
   placeBone(set.upper,shoulder,elbow);placeBone(set.lower,elbow,wrist);
   set.elbow.position.copy(elbow);
   set.handGroup.position.copy(wrist);
-  set.handGroup.quaternion.copy(camQuat);
+  set.handGroup.quaternion.copy(handQuaternion[i]);
  }
 }
 function updateLocomotion(dt){
