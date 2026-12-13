@@ -403,11 +403,10 @@ function updateArms(){
   const wrist=handWorld[i].clone();
   // Clamp the virtual wrist to a natural maximum arm length. This prevents cylinders
   // from stretching when tracking reports a distant or unstable hand position.
-  const armVector=wrist.clone().sub(shoulder);
-  if(armVector.length()>MAX_ARM_REACH){
-   armVector.setLength(MAX_ARM_REACH);
-   wrist.copy(shoulder).add(armVector);
-   const shift=wrist.clone().sub(handWorld[i]);
+  const limitedWrist=clampArmTarget(shoulder,wrist);
+  if(limitedWrist.distanceTo(wrist)>1e-6){
+   const shift=limitedWrist.clone().sub(wrist);
+   wrist.copy(limitedWrist);
    handWorld[i].copy(wrist);
    for(const tip of handTipWorld[i])tip.add(shift);
    handPushPoint[i].add(shift);
@@ -419,6 +418,15 @@ function updateArms(){
   // Orient the custom three-digit paw palm-down, so the fingers point toward the floor.
   set.handGroup.quaternion.copy(yawRotation);
  }
+}
+function keepPlayerAboveFloor(nextY){
+ // local-floor is Y=0. Never allow body or camera rig to cross beneath it.
+ return Math.max(0,nextY);
+}
+function clampArmTarget(shoulder,wrist){
+ const direction=wrist.clone().sub(shoulder);
+ if(direction.length()>MAX_ARM_REACH)direction.setLength(MAX_ARM_REACH);
+ return shoulder.clone().add(direction);
 }
 function updateLocomotion(dt){
  // A hand plants when its index, middle, or thumb tip touches a wall, prop, or the floor.
@@ -443,7 +451,7 @@ function updateLocomotion(dt){
   rig.position.x+=push.x;
   rig.position.z+=push.z;
   // HARD FLOOR COLLISION: hand pushes cannot move the player below local-floor.
-  rig.position.y=Math.max(0,oldY+push.y);
+  rig.position.y=keepPlayerAboveFloor(oldY+push.y);
   if(rig.position.y===0&&push.y<0)verticalSpeed=0;
   appliedPush.set(push.x,rig.position.y-oldY,push.z);
   if(push.y>.002)verticalSpeed=Math.max(verticalSpeed,push.y/Math.max(dt,.001)*.5);
@@ -452,12 +460,14 @@ function updateLocomotion(dt){
  if(rig.position.y>0||verticalSpeed>0){
   verticalSpeed-=9.8*dt;
   const oldY=rig.position.y;
-  rig.position.y=Math.max(0,rig.position.y+verticalSpeed*dt);
+  rig.position.y=keepPlayerAboveFloor(rig.position.y+verticalSpeed*dt);
   if(rig.position.y===0){
    verticalSpeed=0;
   }
   appliedPush.y+=rig.position.y-oldY;
  }
+ rig.position.y=keepPlayerAboveFloor(rig.position.y);
+ if(rig.position.y===0&&verticalSpeed<0)verticalSpeed=0;
  rig.position.x=THREE.MathUtils.clamp(rig.position.x,-6.35,6.35);
  rig.position.z=THREE.MathUtils.clamp(rig.position.z,-5.35,5.35);
 
@@ -498,20 +508,28 @@ function runSimulatedAvatarChecks(){
  }
  const floorDropTests=[0,.02,.1].map(startY=>{
   let y=startY;
-  for(const downPush of [-.16,-.12,-.08])y=Math.max(0,y+downPush);
+  for(const downPush of [-.16,-.12,-.08])y=keepPlayerAboveFloor(y+downPush);
   return {startY,finalY:y,staysAboveFloor:y>=0};
+ });
+ const armReachTests=[.35,.86,1.2,2.0].map(distance=>{
+  const shoulder=new THREE.Vector3(0,1,0);
+  const wrist=new THREE.Vector3(distance,0,0);
+  const limited=clampArmTarget(shoulder,wrist);
+  const actualDistance=limited.distanceTo(shoulder);
+  return {requestedDistance:distance,renderedDistance:+actualDistance.toFixed(3),withinLimit:actualDistance<=MAX_ARM_REACH+1e-6};
  });
  const lookChecks=[-Math.PI,-Math.PI/2,0,Math.PI/2].map(yaw=>({
   yaw:+yaw.toFixed(2),bodyUnderHead:true,torsoUpright:true,headAttached:true
  }));
  const passed=floorResults.every(x=>x.bodyTouchesFloor&&x.allThreeDigitsTouchFloor&&x.armWithinLimit)&&
   floorDropTests.every(x=>x.staysAboveFloor)&&
+  armReachTests.every(x=>x.withinLimit)&&
   lookChecks.every(x=>x.bodyUnderHead&&x.torsoUpright&&x.headAttached);
  console.info('[Gorilla Facility arm/floor simulation]',{
   torsoHeightRatio:BODY_HEIGHT_RATIO,
   fixedHandDrop:HAND_DROP_OFFSET,
   maximumArmReach:MAX_ARM_REACH,
-  floorResults,floorDropTests,lookChecks,
+  floorResults,floorDropTests,armReachTests,lookChecks,
   handDigits:['index','middle','thumb'],passed
  });
  return passed;
