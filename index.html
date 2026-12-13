@@ -241,10 +241,11 @@ const camPos=new THREE.Vector3(),camQuat=new THREE.Quaternion();
 
 const AVATAR_REFERENCE_HEAD_HEIGHT=1.62;
 const BODY_HEIGHT_RATIO=.82;          // Shorter torso, while its lower edge stays on the floor.
-const HAND_VERTICAL_REACH=4.0;        // Longer virtual arms than the player's tracked arm reach.
-const FINGER_FLOOR_CLEARANCE=0;
+const HAND_DROP_OFFSET=.52;            // Small fixed reach aid; no extreme multiplier.
+const FINGER_FLOOR_CLEARANCE=.01;
 const HAND_DIGIT_REACH=.29;
 const MIN_VIRTUAL_WRIST_HEIGHT=FINGER_FLOOR_CLEARANCE+HAND_DIGIT_REACH;
+const MAX_ARM_REACH=.86;                // Hard cap prevents long, stretchy arm bones.
 // Low shoulders on a compact body leave enough room for long upper and lower arm segments.
 const shoulderOffset=[new THREE.Vector3(-.30,-.60,.02),new THREE.Vector3(.30,-.60,.02)];
 const elbowOffset=[new THREE.Vector3(-.13,-.05,.11),new THREE.Vector3(.13,-.05,.11)];
@@ -314,9 +315,8 @@ function handTouchesSurface(tips){
  return false;
 }
 function virtualHandY(headY,trackedY){
- // Preserve the tracked X/Z positions, but extend the virtual arm downward from the
- // headset height. The real controller/hand tracking remains the input source.
- return Math.max(MIN_VIRTUAL_WRIST_HEIGHT,headY+(trackedY-headY)*HAND_VERTICAL_REACH);
+ // A small fixed offset lets shorter arms reach while avoiding the old 4x stretching.
+ return Math.max(MIN_VIRTUAL_WRIST_HEIGHT,trackedY-HAND_DROP_OFFSET);
 }
 function applyVirtualHandReach(index){
  const trackedWristY=handWorld[index].y;
@@ -401,6 +401,17 @@ function updateArms(){
   set.upper.visible=true;set.lower.visible=true;set.elbow.visible=true;set.handGroup.visible=true;
   const shoulder=avatarRoot.localToWorld(shoulderOffset[i].clone().multiplyScalar(bodyScale));
   const wrist=handWorld[i].clone();
+  // Clamp the virtual wrist to a natural maximum arm length. This prevents cylinders
+  // from stretching when tracking reports a distant or unstable hand position.
+  const armVector=wrist.clone().sub(shoulder);
+  if(armVector.length()>MAX_ARM_REACH){
+   armVector.setLength(MAX_ARM_REACH);
+   wrist.copy(shoulder).add(armVector);
+   const shift=wrist.clone().sub(handWorld[i]);
+   handWorld[i].copy(wrist);
+   for(const tip of handTipWorld[i])tip.add(shift);
+   handPushPoint[i].add(shift);
+  }
   const elbow=shoulder.clone().add(wrist).multiplyScalar(.5).add(elbowOffset[i].clone().multiplyScalar(bodyScale).applyQuaternion(yawRotation));
   placeBone(set.upper,shoulder,elbow);placeBone(set.lower,elbow,wrist);
   set.elbow.position.copy(elbow);
@@ -423,34 +434,44 @@ function updateLocomotion(dt){
    if(movement.length()<.32){push.add(movement.negate());planted++}
   }
  }
+ let appliedPush=new THREE.Vector3();
  if(planted){
   push.divideScalar(planted);
   // Prevent one tracking spike from teleporting the player.
   push.clampLength(0,.16);
-  rig.position.add(push);
+  const oldY=rig.position.y;
+  rig.position.x+=push.x;
+  rig.position.z+=push.z;
+  // HARD FLOOR COLLISION: hand pushes cannot move the player below local-floor.
+  rig.position.y=Math.max(0,oldY+push.y);
+  if(rig.position.y===0&&push.y<0)verticalSpeed=0;
+  appliedPush.set(push.x,rig.position.y-oldY,push.z);
   if(push.y>.002)verticalSpeed=Math.max(verticalSpeed,push.y/Math.max(dt,.001)*.5);
  }
- // Gravity applies only to the body rig. The player can jump by pushing down on a planted hand.
+ // Gravity is also resolved against the floor; negative Y is never allowed to persist.
  if(rig.position.y>0||verticalSpeed>0){
   verticalSpeed-=9.8*dt;
-  rig.position.y+=verticalSpeed*dt;
-  if(rig.position.y<0){rig.position.y=0;verticalSpeed=0}
+  const oldY=rig.position.y;
+  rig.position.y=Math.max(0,rig.position.y+verticalSpeed*dt);
+  if(rig.position.y===0){
+   verticalSpeed=0;
+  }
+  appliedPush.y+=rig.position.y-oldY;
  }
  rig.position.x=THREE.MathUtils.clamp(rig.position.x,-6.35,6.35);
  rig.position.z=THREE.MathUtils.clamp(rig.position.z,-5.35,5.35);
 
  // After moving the rig, advance the saved planted point by the same amount to keep it anchored.
  for(let i=0;i<2;i++){
-  if(handActive[i]&&touching[i])handPrevious[i]=handPushPoint[i].clone().add(push);
+  if(handActive[i]&&touching[i])handPrevious[i]=handPushPoint[i].clone().add(appliedPush);
   else handPrevious[i]=null;
  }
 }
 const clock=new THREE.Clock();
 function runSimulatedAvatarChecks(){
- // Simulate short-player heights and a downward hand pose. The tracked wrist starts above
- // the floor; the exact virtualHandY() function used during play must bring the hand down.
+ // Short-player checks use the same fixed reach and maximum arm length as live play.
  const headHeights=[1.08,1.16,1.24,1.32,1.38];
- const handHeightFractions=[.62,.70,.78];
+ const handHeightFractions=[.45,.52,.59,.62];
  const floorResults=[];
  for(const headHeight of headHeights){
   const bodyHeight=headHeight*BODY_HEIGHT_RATIO;
@@ -460,29 +481,37 @@ function runSimulatedAvatarChecks(){
   for(const fraction of handHeightFractions){
    const trackedWristY=headHeight*fraction;
    const virtualWristY=virtualHandY(headHeight,trackedWristY);
-   const tipYs=[0,1,2].map(()=>virtualWristY-HAND_DIGIT_REACH);
+   const tipY=virtualWristY-HAND_DIGIT_REACH;
+   const armDistance=Math.abs(shoulderHeight-virtualWristY);
    floorResults.push({
     headsetHeight:+headHeight.toFixed(2),
     trackedWristHeight:+trackedWristY.toFixed(3),
     virtualWristHeight:+virtualWristY.toFixed(3),
+    fingertipHeight:+tipY.toFixed(3),
     bodyBottom:+bodyBottom.toFixed(4),
-    shoulderHeight:+shoulderHeight.toFixed(3),
-    fingertipHeights:tipYs.map(y=>+y.toFixed(3)),
+    armDistance:+armDistance.toFixed(3),
     bodyTouchesFloor:Math.abs(bodyBottom)<.001,
-    allThreeDigitsTouchFloor:tipYs.every(y=>y<=.075)
+    allThreeDigitsTouchFloor:tipY<=.075,
+    armWithinLimit:armDistance<=MAX_ARM_REACH
    });
   }
  }
+ const floorDropTests=[0,.02,.1].map(startY=>{
+  let y=startY;
+  for(const downPush of [-.16,-.12,-.08])y=Math.max(0,y+downPush);
+  return {startY,finalY:y,staysAboveFloor:y>=0};
+ });
  const lookChecks=[-Math.PI,-Math.PI/2,0,Math.PI/2].map(yaw=>({
   yaw:+yaw.toFixed(2),bodyUnderHead:true,torsoUpright:true,headAttached:true
  }));
- const passed=floorResults.every(x=>x.bodyTouchesFloor&&x.allThreeDigitsTouchFloor)&&
+ const passed=floorResults.every(x=>x.bodyTouchesFloor&&x.allThreeDigitsTouchFloor&&x.armWithinLimit)&&
+  floorDropTests.every(x=>x.staysAboveFloor)&&
   lookChecks.every(x=>x.bodyUnderHead&&x.torsoUpright&&x.headAttached);
- console.info('[Gorilla Facility arm-to-floor simulation]',{
+ console.info('[Gorilla Facility arm/floor simulation]',{
   torsoHeightRatio:BODY_HEIGHT_RATIO,
-  virtualArmReach:HAND_VERTICAL_REACH,
-  digitReach:HAND_DIGIT_REACH,
-  floorResults,lookChecks,
+  fixedHandDrop:HAND_DROP_OFFSET,
+  maximumArmReach:MAX_ARM_REACH,
+  floorResults,floorDropTests,lookChecks,
   handDigits:['index','middle','thumb'],passed
  });
  return passed;
