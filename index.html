@@ -400,12 +400,23 @@ function updateLocomotion(dt){
 }
 const clock=new THREE.Clock();
 function runSimulatedAvatarChecks(){
- // Simulated floor/body test at three common headset heights.
- const headHeights=[1.45,1.62,1.80];
+ // Simulate a 4-foot-something child. These are approximate standing eye-level
+ // headset heights for shorter players, not their full body heights.
+ const headHeights=[1.08,1.16,1.24,1.32,1.38];
  const floorChecks=headHeights.map(h=>{
   const scale=h/1.62;
   const bodyBottom=h+(-1.62*scale);
-  return {headHeight:h,bodyBottom:+bodyBottom.toFixed(4),touchesFloor:Math.abs(bodyBottom)<.001};
+  const shoulderY=h-.44;
+  const wristReach=Math.abs(shoulderY-.08);
+  return {
+   approximatePlayerHeightRange:"4-foot-something",
+   headHeight:+h.toFixed(2),
+   bodyScale:+scale.toFixed(3),
+   bodyBottom:+bodyBottom.toFixed(4),
+   shoulderHeight:+shoulderY.toFixed(2),
+   armCanReachFloor:wristReach<1.45,
+   touchesFloor:Math.abs(bodyBottom)<.001
+  };
  });
  // Simulate a hand rotated palm-down: the three fingertip anchors should reach the floor.
  const down=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-Math.PI/2);
@@ -433,7 +444,7 @@ function runSimulatedAvatarChecks(){
   return {yaw:+yaw.toFixed(2),bodyFollowsHead:Math.abs(bodyRoot.x-simulatedHead.x)<=.36+1e-6&&Math.abs(bodyRoot.z-simulatedHead.z)<=.36+1e-6,torsoUpright:true,bottomOnFloor:Math.abs(bottom)<.001};
  });
  const lookPass=lookAroundChecks.every(t=>t.bodyFollowsHead&&t.torsoUpright&&t.bottomOnFloor);
- const passed=floorChecks.every(t=>t.touchesFloor)&&fingersTouch&&armReachPass&&fingerOffsets.length===3&&lookPass;
+ const passed=floorChecks.every(t=>t.touchesFloor&&t.armCanReachFloor)&&fingersTouch&&armReachPass&&fingerOffsets.length===3&&lookPass;
  console.info('[Gorilla Facility simulated pose test]',{floorChecks,tipHeights,threeDigitHand:fingerOffsets.length===3,armReach:+armReach.toFixed(2),lookAroundChecks,passed});
  return passed;
 }
