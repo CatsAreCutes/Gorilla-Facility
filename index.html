@@ -539,6 +539,9 @@ renderer.setAnimationLoop(()=>{
  const dt=Math.min(clock.getDelta(),.04);
  const session=renderer.xr.getSession();
  updateTrackedHands(session);
+ // First solve arm reach so the contact test uses the exact same wrist/tip positions
+ // that will be rendered. Then move the rig and refresh the visible avatar.
+ updateArms();
  if(session)updateLocomotion(dt);
  updateArms();
  renderer.render(scene,camera);
